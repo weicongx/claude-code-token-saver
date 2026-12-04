@@ -14,9 +14,9 @@ It uses only built-in Claude Code features: no third-party plugins, nothing on `
 | `CLAUDE.md` (marked block) | About 25 lines of global rules: terse replies (code, errors and commands stay exact), when to delegate to each agent, and context hygiene. Anything else already in your `CLAUDE.md` is kept. |
 | `skills/handoff/SKILL.md` | `/handoff` writes a note of 8 lines or fewer for continuing in a fresh session. It is user-invoked only (`disable-model-invocation`), so it costs nothing per turn. |
 | `skills/compact-plan/SKILL.md` | `/compact-plan [what comes next]` has the main session read the plan ahead and output one ready-to-paste command, `/compact <focus>` or `/handoff`, plus a one-line reason. It is user-invoked only. |
-| `hooks/status-hook.js` + `token-saver-lib.js` | Hook for `UserPromptSubmit`, `PostToolUse`, `PreCompact` and `SessionStart`. On each prompt it reads the session transcript and passes `Opus 5.5 · high \| ctx 122K/167K (73%) \| my-project` (tokens against the auto-compact point) to Claude. A `CLAUDE.md` rule makes that the **first line of every reply**. Works in the desktop app. At 75% or more it adds `consider /compact` and **compact advice** (see below). |
-| `statusline.js` | Status line for the terminal CLI: `Opus 5.5 \| ctx 64K/167K (38%) \| my-project`, measured the same way as the reply status. It adds `consider /compact` at 75%. |
-| `settings.json` (merged) | `autoCompactWindow: 200000`, top level and for any per-model value above it. Also the `statusLine` entry (added only if you don't already have one) and the `UserPromptSubmit`, `PostToolUse`, `PreCompact` and `SessionStart` (`compact`) hooks, each added once. |
+| `hooks/status-hook.js` + `token-saver-lib.js` | Hook for `UserPromptSubmit`, `PostToolUse`, `PreCompact` and `SessionStart`. On each prompt it reads the session transcript and passes `Opus 5.5 · high \| ctx 158K/217K (73%) \| my-project` (tokens against the auto-compact point) to Claude. A `CLAUDE.md` rule makes that the **first line of every reply**. Works in the desktop app. At 75% or more it adds `consider /compact` and **compact advice** (see below). |
+| `statusline.js` | Status line for the terminal CLI: `Opus 5.5 \| ctx 82K/217K (38%) \| my-project`, measured the same way as the reply status. It adds `consider /compact` at 75%. |
+| `settings.json` (merged) | `autoCompactWindow: 250000`, top level and for any per-model value above it. `enableWorkflows: false`, unless you set it to `true`. Also the `statusLine` entry (added only if you don't already have one) and the `UserPromptSubmit`, `PostToolUse`, `PreCompact` and `SessionStart` (`compact`) hooks, each added once. |
 
 Subagents get an explicit `tools:` allowlist. Per the Claude Code docs, that means they do **not**
 inherit MCP tools, so worker agents carry no MCP schemas.
@@ -70,10 +70,14 @@ it, then type "continue".
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Options: `-CompactWindow 250000` (min 100000), `-SkipExploreOverride`, `-ClaudeDir <path>`.
+Options: `-CompactWindow 200000` (default 250000, min 100000), `-SkipExploreOverride`, `-ClaudeDir <path>`.
 `-CompactWindow` sets the window exactly, raising or lowering it, at the top level and on any numeric
-per-model value. Without it, the first install lowers a window above 200K, and later re-installs
-leave the current window alone. With a 250K window the status reads `ctx …/217K`.
+per-model value. Without it, the first install sets 250K (lowering a larger window), and later
+re-installs leave the current window alone, except that the old 200K default is raised to 250K.
+With a 250K window the status reads `ctx …/217K`; with 200K, `ctx …/167K`.
+
+The desktop app's prompt suggestions and connectors are app settings the installer can't change.
+Turn off the ones you don't use in the app.
 The installer backs up everything it touches to `~/.claude/token-saver-backup-<timestamp>/` and
 is idempotent. Start a **new** session afterwards, since agents and `CLAUDE.md` load at session start.
 
@@ -90,7 +94,7 @@ The installer is Windows-only (PowerShell). On macOS or Linux, copy `agents/`, `
    `RESULT / COMMAND / LOG` report.
 3. Ask "Quote the first heading of your user-level CLAUDE.md." The answer should be "Global working rules (token-saver)".
 4. Type `/handoff`. It should produce the GOAL/DONE/NEXT note. Then type `/compact-plan`, which should output one command block plus a reason.
-5. Every reply should start with a status line like `Opus 5.5 · high | ctx 71K/167K (43%) | my-project`.
+5. Every reply should start with a status line like `Opus 5.5 · high | ctx 71K/217K (33%) | my-project`.
 6. In the terminal CLI, the status line should show at the bottom. The desktop app may not render status lines.
 
 ## Design principles
@@ -101,7 +105,7 @@ The installer is Windows-only (PowerShell). On macOS or Linux, copy `agents/`, `
 | A validator keeps raw logs out of the main context | `validator` writes logs to a file and returns excerpts |
 | Worker agents get no MCP schemas and no skills | Explicit `tools:` allowlists |
 | Don't run test loops at max effort | Validator runs at `medium` |
-| Compress at phase boundaries, not at 95% full | Automatic compact advice at 75% and 90%, `/compact-plan`, plus auto-compact at 200K instead of the default (about 967K on 1M-token models) |
+| Compress at phase boundaries, not at 95% full | Automatic compact advice at 75% and 90%, `/compact-plan`, plus a 250K compact window instead of the default (about 967K on 1M-token models) |
 | Terse output, but code, errors and commands stay exact, and normal mode for warnings | "Lite" terseness rule. Say "normal mode" to switch it off. |
 | Global instructions stay small; project rules live in the repo | Global block is about 25 lines |
 | Disable unused MCP servers, load lazily | Claude Code already defers MCP tool schemas by default (tool search) |
@@ -131,13 +135,14 @@ The installer is Windows-only (PowerShell). On macOS or Linux, copy `agents/`, `
   call. It costs about 30 tokens per prompt. Remove the hook and the first `CLAUDE.md` rule to drop it.
 - **The mid-turn check** starts Node once per tool call (tens of milliseconds) and costs no tokens
   until a band is crossed. Each focus note costs about 150 output tokens.
-- **Compacting at 200K** keeps each turn cheaper but summarizes earlier detail sooner. Re-run with
-  a larger `-CompactWindow` or use `/autocompact` to tune it.
+- **Compacting at 250K** (auto-compact at about 217K) keeps each turn cheaper than the default but
+  summarizes earlier detail sooner. Use `-CompactWindow 200000` for cheaper calls and less room, or
+  `/autocompact` to tune it per session.
 - **Fixed overhead is large, and mostly not yours to cut.** In the desktop app, the first API call of a
   measured session was already 71K tokens (system prompt, app tools and their instructions), and context
-  restarted at about 92K after a compaction (71K plus a 21K summary). With a 200K window, that leaves
-  about 97K of working room before the first compaction and about 75K after each later one. With 250K,
-  it leaves about 146K and 125K, but each call costs more.
+  restarted at about 92K after a compaction (71K plus a 21K summary). With the 250K window, that leaves
+  about 146K of working room before the first compaction and about 125K after each later one. With
+  200K, it leaves about 97K and 75K.
 - **Turning off unused connectors barely helps.** In a re-measured session, turning off a connector,
   Workflows (`"enableWorkflows": false`) and prompt suggestions changed the first call from 71K to
   70.8K. Tools you don't use are deferred and cost only their names until loaded. What costs real
