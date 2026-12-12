@@ -8,7 +8,7 @@
 #>
 param(
     [string]$ClaudeDir = (Join-Path $env:USERPROFILE '.claude'),
-    [int]$CompactWindow = 250000,
+    [int]$CompactWindow = 300000,
     [switch]$SkipExploreOverride
 )
 
@@ -74,8 +74,8 @@ Write-Host 'CLAUDE.md: token-saver block written'
 Write-Host 'settings.json:'
 $mergeArgs = @((Join-Path $repo 'scripts\merge-settings.js'), (Join-Path $ClaudeDir 'settings.json'), (Join-Path $ClaudeDir 'statusline.js'))
 # Pass the window only when given explicitly: then it is set exactly. Otherwise the first install
-# lowers values above 250K, and later re-installs keep whatever window is set (except the old 200K
-# default, which is raised to 250K).
+# lowers values above 300K, and later re-installs keep whatever window is set (except the old 200K
+# and 250K defaults, which are raised to 300K).
 if ($PSBoundParameters.ContainsKey('CompactWindow')) { $mergeArgs += $CompactWindow }
 node @mergeArgs
 if ($LASTEXITCODE -ne 0) { throw 'settings merge failed; settings.json left unchanged.' }

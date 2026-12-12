@@ -10,8 +10,8 @@ if (!settingsPath || !statusScript) {
 }
 // Forward slashes work in both Git Bash and PowerShell, which is what Claude Code uses on Windows.
 const statusCommand = `node "${statusScript.replace(/\\/g, '/')}"`;
-const DEFAULT_WINDOW = 250000;
-const OLD_DEFAULT_WINDOW = 200000; // default of earlier versions; upgraded on re-install
+const DEFAULT_WINDOW = 300000;
+const OLD_DEFAULT_WINDOWS = [200000, 250000]; // defaults of earlier versions; upgraded on re-install
 const WINDOW = Number(windowArg) || DEFAULT_WINDOW;
 
 let s = {};
@@ -27,16 +27,16 @@ if (fs.existsSync(settingsPath)) {
 
 const changes = [];
 
-// 1. Compact earlier (default 250K; Claude Code minimum is 100K).
+// 1. Compact earlier (default 300K; Claude Code minimum is 100K).
 // An explicit window sets the value exactly (raise or lower). Without one, the first install
-// lowers values above the 250K default, and later re-installs leave the window alone, so a
+// lowers values above the 300K default, and later re-installs leave the window alone, so a
 // re-install never undoes a value you chose with -CompactWindow or /autocompact. The one
-// exception: a re-install raises the old 200K default to the new default.
+// exception: a re-install raises an old default (200K or 250K) to the new default.
 const EXPLICIT = Boolean(windowArg);
 const installedBefore = Object.values(s.hooks || {}).some((groups) => Array.isArray(groups) &&
   groups.some((g) => (g.hooks || []).some((h) => typeof h.command === 'string' && h.command.includes('status-hook.js'))));
 const needs = (v) => typeof v === 'number' && (EXPLICIT ? v !== WINDOW
-  : installedBefore ? v === OLD_DEFAULT_WINDOW && WINDOW !== OLD_DEFAULT_WINDOW : v > WINDOW);
+  : installedBefore ? OLD_DEFAULT_WINDOWS.includes(v) : v > WINDOW);
 if (typeof s.autoCompactWindow !== 'number' || needs(s.autoCompactWindow)) {
   changes.push(`autoCompactWindow: ${JSON.stringify(s.autoCompactWindow)} -> ${WINDOW}`);
   s.autoCompactWindow = WINDOW;
